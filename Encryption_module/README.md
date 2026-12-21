@@ -70,3 +70,17 @@ python main.py --host 127.0.0.1 --port 20202 --key-dir crypto_keys
 - `public_key.*`
 
 如需重新生成身份，请在本地删除旧密钥后重新启动服务或调用 `/key/generate`。
+
+## 从文件导入私钥
+
+Python 服务的 `POST /key/import-file` 接收客户端上传的未加密 PEM 文件内容，最大 64 KiB。旧的 JSON 路径请求会返回 HTTP 415。成功导入会替换服务当前的密钥对。仅在可信本机使用，勿通过明文网络发送私钥。
+
+```bash
+curl -H 'Content-Type: application/octet-stream' --data-binary @private_key.pem http://127.0.0.1:20202/key/import-file
+```
+
+在 `Encryption_module` 目录运行接口回归测试（需安装 requirements.txt 中的依赖和 httpx）：
+
+```bash
+python -m unittest tests.test_import_file
+```

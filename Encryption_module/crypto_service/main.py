@@ -6,7 +6,8 @@ import logging
 from datetime import datetime
 
 import uvicorn
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
+from cryptography.exceptions import UnsupportedAlgorithm
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from cryptography.hazmat.primitives.asymmetric import rsa, padding
@@ -190,8 +191,18 @@ class KeyDataRequest(BaseModel):
     publicKey: str = None
     privateKey: str = None
 
-class ImportFileRequest(BaseModel):
-    path: str
+MAX_KEY_FILE_BYTES = 64 * 1024
+
+async def read_key_upload(request: Request) -> bytes:
+    media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+    if media_type != "application/octet-stream":
+        raise HTTPException(415, "Upload PEM bytes as application/octet-stream")
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > MAX_KEY_FILE_BYTES:
+            raise HTTPException(413, "Private key file exceeds 64 KiB")
+        data.extend(chunk)
+    return bytes(data)
 
 # --- API Routes ---
 
@@ -340,11 +351,18 @@ def import_text(req: KeyDataRequest):
         "publicKey": pub_pem.decode('utf-8')
     }
 
-@app.post("/key/import-file")
-def import_file(req: ImportFileRequest):
-    with open(req.path, "rb") as f:
-        private_pem = f.read()
-    pub_pem = import_private_key_and_persist(private_pem)
+@app.post("/key/import-file", openapi_extra={
+    "requestBody": {
+        "required": True,
+        "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
+    }
+})
+def import_file(private_pem: bytes = Depends(read_key_upload)):
+    """Import an unencrypted PEM private key uploaded by the client (max 64 KiB)."""
+    try:
+        pub_pem = import_private_key_and_persist(private_pem)
+    except (ValueError, TypeError, UnsupportedAlgorithm) as exc:
+        raise HTTPException(400, "Invalid or unsupported private key") from exc
     return {
         "success": "true",
         "publicKey": pub_pem.decode('utf-8')

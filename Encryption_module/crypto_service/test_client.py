@@ -2,6 +2,7 @@ import requests
 import base64
 import time
 import os
+import tempfile
 
 BASE_URL = "http://127.0.0.1:20202"
 
@@ -171,27 +172,24 @@ def test_full_crypto_api():
 
     # 13. 测试从文件导入私钥 (对应第17个接口)
     print_separator("13. 测试 POST /key/import-file")
-    temp_file_path = os.path.abspath("temp_test_private_key.pem")
-    with open(temp_file_path, "w", encoding="utf-8") as f:
-        f.write(private_key)
-    print(f"临时创建了私钥文件: {temp_file_path}")
+    with tempfile.TemporaryFile() as f:
+        f.write(private_key.encode("utf-8"))
+        f.seek(0)
+        import_file_resp = requests.post(
+            f"{BASE_URL}/key/import-file",
+            headers={"Content-Type": "application/octet-stream"},
+            data=f,
+        )
 
-    import_file_payload = {"path": temp_file_path}
-    import_file_resp = requests.post(f"{BASE_URL}/key/import-file", json=import_file_payload)
-    
     if import_file_resp.status_code == 200:
         data = import_file_resp.json()
         if data.get("success") == "true":
-            print("✅ 文件路径导入私钥成功！")
+            print("✅ 文件上传导入私钥成功！")
             print(f"成功推导出公钥，预览: {data['publicKey'][:40]}...")
         else:
             print(f"❌ 文件导入失败: {data}")
     else:
         print(f"❌ 文件导入接口报错，状态码: {import_file_resp.status_code}")
-        
-    if os.path.exists(temp_file_path):
-        os.remove(temp_file_path)
-        print("🧹 已清理临时私钥文件。")
 
     print("\n🎉🎉🎉 所有 17 个接口测试执行完毕！ 🎉🎉🎉")
 
